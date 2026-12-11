@@ -53,6 +53,9 @@ Movies are processed using:
 pip install -r requirements.txt
 uvicorn main:app --reload
 streamlit run app.py
+```
+
+Set `API_BASE` to the FastAPI server URL when running the frontend locally. The default points to the hosted API.
 
 ## WEBSITE LINK
 https://movie-recommendation-vdueb99nnwagbs8he93qww.streamlit.app/

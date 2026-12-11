@@ -1,10 +1,13 @@
+import html
+import os
+
 import requests
 import streamlit as st
 
 # =============================
 # CONFIG
 # =============================
-API_BASE = "https://movie-rec-466x.onrender.com" or "http://127.0.0.1:8000"
+API_BASE = os.getenv("API_BASE", "https://movie-rec-466x.onrender.com").rstrip("/")
 TMDB_IMG = "https://image.tmdb.org/t/p/w500"
 
 st.set_page_config(page_title="Movie Recommender", page_icon="🎬", layout="wide")
@@ -15,10 +18,13 @@ st.set_page_config(page_title="Movie Recommender", page_icon="🎬", layout="wid
 st.markdown(
     """
 <style>
-.block-container { padding-top: 1rem; padding-bottom: 2rem; max-width: 1400px; }
-.small-muted { color:#6b7280; font-size: 0.92rem; }
-.movie-title { font-size: 0.9rem; line-height: 1.15rem; height: 2.3rem; overflow: hidden; }
-.card { border: 1px solid rgba(0,0,0,0.08); border-radius: 16px; padding: 14px; background: rgba(255,255,255,0.7); }
+.block-container { padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1440px; }
+.small-muted { color: #9ba4b5; font-size: 0.9rem; }
+.movie-title { font-size: 0.98rem; line-height: 1.3rem; min-height: 2.6rem; font-weight: 600; overflow: hidden; }
+.movie-meta { color: #9ba4b5; font-size: 0.82rem; min-height: 1.25rem; }
+.card { border: 1px solid rgba(148,163,184,0.2); border-radius: 18px; padding: 16px; background: rgba(15,23,42,0.35); }
+[data-testid="stImage"] img { border-radius: 12px; }
+[data-testid="stButton"] button { border-radius: 10px; font-weight: 600; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -92,20 +98,31 @@ def poster_grid(cards, cols=6, key_prefix="grid"):
             tmdb_id = m.get("tmdb_id")
             title = m.get("title", "Untitled")
             poster = m.get("poster_url")
+            release_date = m.get("release_date") or ""
+            year = release_date[:4] if len(release_date) >= 4 else ""
+            rating = m.get("vote_average")
 
             with colset[c]:
                 if poster:
                     st.image(poster, use_container_width=True)
                 else:
-                    st.write("🖼️ No poster")
-
-                if st.button("Open", key=f"{key_prefix}_{r}_{c}_{idx}_{tmdb_id}"):
-                    if tmdb_id:
-                        goto_details(tmdb_id)
+                    st.markdown("<div class='card'>🎞️ Poster unavailable</div>", unsafe_allow_html=True)
 
                 st.markdown(
-                    f"<div class='movie-title'>{title}</div>", unsafe_allow_html=True
+                    f"<div class='movie-title'>{html.escape(str(title))}</div>",
+                    unsafe_allow_html=True,
                 )
+                metadata = [year] if year else []
+                if isinstance(rating, (int, float)) and rating > 0:
+                    metadata.append(f"★ {rating:.1f}")
+                st.markdown(
+                    f"<div class='movie-meta'>{html.escape(' · '.join(metadata))}</div>",
+                    unsafe_allow_html=True,
+                )
+
+                if st.button("View details", key=f"{key_prefix}_{r}_{c}_{idx}_{tmdb_id}", use_container_width=True):
+                    if tmdb_id:
+                        goto_details(tmdb_id)
 
 
 def to_cards_from_tfidf_items(tfidf_items):
@@ -220,7 +237,7 @@ with st.sidebar:
 # =============================
 st.title("🎬 Movie Recommender")
 st.markdown(
-    "<div class='small-muted'>Type keyword → dropdown suggestions + matching results → open → details + recommendations</div>",
+    "<div class='small-muted'>Find your next favorite. Search a title or explore what’s trending.</div>",
     unsafe_allow_html=True,
 )
 st.divider()
@@ -238,7 +255,7 @@ if st.session_state.view == "home":
     # SEARCH MODE (Autocomplete + word-match results)
     if typed.strip():
         if len(typed.strip()) < 2:
-            st.caption("Type at least 2 characters for suggestions.")
+            st.caption("Enter at least 2 characters to search.")
         else:
             data, err = api_get_json("/tmdb/search", params={"query": typed.strip()})
 
@@ -316,14 +333,17 @@ elif st.session_state.view == "details":
 
     with right:
         st.markdown("<div class='card'>", unsafe_allow_html=True)
-        st.markdown(f"## {data.get('title','')}")
+        st.markdown(f"## {html.escape(str(data.get('title') or 'Untitled'))}")
         release = data.get("release_date") or "-"
-        genres = ", ".join([g["name"] for g in data.get("genres", [])]) or "-"
+        genres = ", ".join(
+            str(genre.get("name", "")) for genre in data.get("genres", [])
+            if isinstance(genre, dict) and genre.get("name")
+        ) or "-"
         st.markdown(
             f"<div class='small-muted'>Release: {release}</div>", unsafe_allow_html=True
         )
         st.markdown(
-            f"<div class='small-muted'>Genres: {genres}</div>", unsafe_allow_html=True
+            f"<div class='small-muted'>Genres: {html.escape(genres)}</div>", unsafe_allow_html=True
         )
         st.markdown("---")
         st.markdown("### Overview")
