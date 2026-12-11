@@ -19,12 +19,16 @@ st.markdown(
     """
 <style>
 .block-container { padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1440px; }
-.small-muted { color: #9ba4b5; font-size: 0.9rem; }
-.movie-title { font-size: 0.98rem; line-height: 1.3rem; min-height: 2.6rem; font-weight: 600; overflow: hidden; }
-.movie-meta { color: #9ba4b5; font-size: 0.82rem; min-height: 1.25rem; }
-.card { border: 1px solid rgba(148,163,184,0.2); border-radius: 18px; padding: 16px; background: rgba(15,23,42,0.35); }
-[data-testid="stImage"] img { border-radius: 12px; }
-[data-testid="stButton"] button { border-radius: 10px; font-weight: 600; }
+[data-testid="stAppViewContainer"] { background: radial-gradient(ellipse at 10% 0%, rgba(59,130,246,0.10), transparent 34%), radial-gradient(ellipse at 90% 5%, rgba(168,85,247,0.08), transparent 28%); }
+[data-testid="stSidebar"] { border-right: 1px solid rgba(148,163,184,0.18); }
+.small-muted { color: var(--text-color); opacity: 0.72; font-size: 0.92rem; }
+.movie-title { font-size: 0.98rem; line-height: 1.3rem; min-height: 2.6rem; font-weight: 650; overflow: hidden; }
+.movie-meta { color: var(--text-color); opacity: 0.72; font-size: 0.82rem; min-height: 1.25rem; }
+.card { border: 1px solid rgba(148,163,184,0.24); border-radius: 18px; padding: 16px; background: rgba(148,163,184,0.07); }
+[data-testid="stImage"] img { border-radius: 12px; object-fit: cover; }
+[data-testid="stButton"] button { border-radius: 10px; font-weight: 600; min-height: 2.6rem; }
+.hero-label { text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.75rem; font-weight: 700; color: #60a5fa; }
+.backdrop-caption { color: var(--text-color); opacity: 0.72; font-size: 0.82rem; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -114,7 +118,7 @@ def poster_grid(cards, cols=6, key_prefix="grid"):
                 )
                 metadata = [year] if year else []
                 if isinstance(rating, (int, float)) and rating > 0:
-                    metadata.append(f"★ {rating:.1f}")
+                    metadata.append(f"TMDb ★ {rating:.1f}")
                 st.markdown(
                     f"<div class='movie-meta'>{html.escape(' · '.join(metadata))}</div>",
                     unsafe_allow_html=True,
@@ -123,6 +127,28 @@ def poster_grid(cards, cols=6, key_prefix="grid"):
                 if st.button("View details", key=f"{key_prefix}_{r}_{c}_{idx}_{tmdb_id}", use_container_width=True):
                     if tmdb_id:
                         goto_details(tmdb_id)
+
+
+def featured_movie(movie, key="featured"):
+    poster, info = st.columns([1, 2.4], gap="large")
+    with poster:
+        if movie.get("poster_url"):
+            st.image(movie["poster_url"], use_container_width=True)
+        else:
+            st.markdown("<div class='card'>Poster unavailable</div>", unsafe_allow_html=True)
+    with info:
+        st.markdown("<div class='hero-label'>Featured pick</div>", unsafe_allow_html=True)
+        st.markdown(f"## {html.escape(str(movie.get('title') or 'Untitled'))}")
+        year = (movie.get("release_date") or "")[:4]
+        rating = movie.get("vote_average")
+        details = [year] if year else []
+        if isinstance(rating, (int, float)) and rating > 0:
+            details.append(f"TMDb ★ {rating:.1f}")
+        if details:
+            st.caption(" · ".join(details))
+        st.write("A handpicked title from your current movie feed. Open it to see details and similar recommendations.")
+        if st.button("Explore this movie", key=key, type="primary") and movie.get("tmdb_id"):
+            goto_details(movie["tmdb_id"])
 
 
 def to_cards_from_tfidf_items(tfidf_items):
@@ -170,6 +196,7 @@ def parse_tmdb_search_to_cards(data, keyword: str, limit: int = 24):
                     "title": title,
                     "poster_url": f"{TMDB_IMG}{poster_path}" if poster_path else None,
                     "release_date": m.get("release_date", ""),
+                    "vote_average": m.get("vote_average"),
                 }
             )
 
@@ -189,6 +216,7 @@ def parse_tmdb_search_to_cards(data, keyword: str, limit: int = 24):
                     "title": title,
                     "poster_url": poster_url,
                     "release_date": m.get("release_date", ""),
+                    "vote_average": m.get("vote_average"),
                 }
             )
     else:
@@ -209,7 +237,13 @@ def parse_tmdb_search_to_cards(data, keyword: str, limit: int = 24):
 
     # Cards = top N
     cards = [
-        {"tmdb_id": x["tmdb_id"], "title": x["title"], "poster_url": x["poster_url"]}
+        {
+            "tmdb_id": x["tmdb_id"],
+            "title": x["title"],
+            "poster_url": x["poster_url"],
+            "release_date": x.get("release_date"),
+            "vote_average": x.get("vote_average"),
+        }
         for x in final_list[:limit]
     ]
     return suggestions, cards
@@ -237,7 +271,7 @@ with st.sidebar:
 # =============================
 st.title("🎬 Movie Recommender")
 st.markdown(
-    "<div class='small-muted'>Find your next favorite. Search a title or explore what’s trending.</div>",
+    "<div class='small-muted'>Your next movie night starts here. Search, discover, and find your next favorite.</div>",
     unsafe_allow_html=True,
 )
 st.divider()
@@ -246,9 +280,8 @@ st.divider()
 # VIEW: HOME
 # ==========================================================
 if st.session_state.view == "home":
-    typed = st.text_input(
-        "Search by movie title (keyword)", placeholder="Type: avenger, batman, love..."
-    )
+    st.subheader("Find a movie")
+    typed = st.text_input("Search by title", placeholder="Try Dune, Batman, or Inception…", label_visibility="collapsed")
 
     st.divider()
 
@@ -278,13 +311,16 @@ if st.session_state.view == "home":
                 else:
                     st.info("No suggestions found. Try another keyword.")
 
-                st.markdown("### Results")
-                poster_grid(cards, cols=grid_cols, key_prefix="search_results")
+                if cards:
+                    st.markdown("### Top match")
+                    featured_movie(cards[0], key="search_featured")
+                    st.markdown("### More results")
+                    poster_grid(cards[1:], cols=grid_cols, key_prefix="search_results")
 
         st.stop()
 
     # HOME FEED MODE
-    st.markdown(f"### 🏠 Home — {home_category.replace('_',' ').title()}")
+    st.markdown(f"### Discover · {home_category.replace('_',' ').title()}")
 
     home_cards, err = api_get_json(
         "/home", params={"category": home_category, "limit": 24}
@@ -293,7 +329,9 @@ if st.session_state.view == "home":
         st.error(f"Home feed failed: {err or 'Unknown error'}")
         st.stop()
 
-    poster_grid(home_cards, cols=grid_cols, key_prefix="home_feed")
+    featured_movie(home_cards[0], key="home_featured")
+    st.markdown("### Browse movies")
+    poster_grid(home_cards[1:], cols=grid_cols, key_prefix="home_feed")
 
 # ==========================================================
 # VIEW: DETAILS
@@ -345,14 +383,27 @@ elif st.session_state.view == "details":
         st.markdown(
             f"<div class='small-muted'>Genres: {html.escape(genres)}</div>", unsafe_allow_html=True
         )
+        rating_col, imdb_col = st.columns(2)
+        with rating_col:
+            tmdb_rating = data.get("vote_average")
+            st.metric("TMDb rating", f"{tmdb_rating:.1f} / 10" if isinstance(tmdb_rating, (int, float)) and tmdb_rating > 0 else "Not rated")
+        with imdb_col:
+            imdb_rating = data.get("imdb_rating")
+            st.metric("IMDb rating", f"{imdb_rating:.1f} / 10" if isinstance(imdb_rating, (int, float)) and imdb_rating > 0 else "Unavailable")
         st.markdown("---")
         st.markdown("### Overview")
         st.write(data.get("overview") or "No overview available.")
         st.markdown("</div>", unsafe_allow_html=True)
 
-    if data.get("backdrop_url"):
-        st.markdown("#### Backdrop")
-        st.image(data["backdrop_url"], use_container_width=True)
+    backdrop_urls = data.get("backdrop_urls") or ([data["backdrop_url"]] if data.get("backdrop_url") else [])
+    if backdrop_urls:
+        st.markdown("### Backdrops")
+        st.caption(f"Explore {len(backdrop_urls)} images from this movie.")
+        for row_start in range(0, len(backdrop_urls), 3):
+            image_columns = st.columns(3, gap="medium")
+            for image_column, image_url in zip(image_columns, backdrop_urls[row_start:row_start + 3]):
+                with image_column:
+                    st.image(image_url, use_container_width=True)
 
     st.divider()
     st.markdown("### ✅ Recommendations")
