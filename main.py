@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 TMDB_API_KEY = os.getenv("TMDB_API_KEY")
+OMDB_API_KEY = os.getenv("OMDB_API_KEY")
 
 TMDB_BASE = "https://api.themoviedb.org/3"
 TMDB_IMG_500 = "https://image.tmdb.org/t/p/w500"
@@ -82,8 +83,11 @@ class TMDBMovieDetails(BaseModel):
     title: str
     overview: Optional[str] = None
     release_date: Optional[str] = None
+    vote_average: Optional[float] = None
     poster_url: Optional[str] = None
     backdrop_url: Optional[str] = None
+    backdrop_urls: List[str] = []
+    imdb_rating: Optional[float] = None
     genres: List[dict] = []
 
 
@@ -144,6 +148,24 @@ async def tmdb_get(path: str, params: Dict[str, Any]) -> Dict[str, Any]:
     return r.json()
 
 
+async def omdb_imdb_rating(imdb_id: Optional[str]) -> Optional[float]:
+    if not OMDB_API_KEY or not imdb_id:
+        return None
+
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(
+                "https://www.omdbapi.com/",
+                params={"i": imdb_id, "apikey": OMDB_API_KEY},
+            )
+        if response.status_code != 200:
+            return None
+        rating = response.json().get("imdbRating")
+        return float(rating) if rating and rating != "N/A" else None
+    except (httpx.RequestError, ValueError, TypeError):
+        return None
+
+
 async def tmdb_cards_from_results(
     results: List[dict], limit: int = 20
 ) -> List[TMDBMovieCard]:
@@ -170,6 +192,7 @@ async def tmdb_movie_details(movie_id: int) -> TMDBMovieDetails:
         title=data.get("title") or "",
         overview=data.get("overview"),
         release_date=data.get("release_date"),
+        vote_average=data.get("vote_average"),
         poster_url=make_img_url(data.get("poster_path")),
         backdrop_url=make_img_url(data.get("backdrop_path")),
         genres=data.get("genres", []) or [],
@@ -379,7 +402,34 @@ async def tmdb_search(
 @app.get("/movie/id/{tmdb_id}", response_model=TMDBMovieDetails)
 async def movie_details_route(tmdb_id: int):
     """Get full movie details (overview, genres, images) by TMDB ID"""
-    return await tmdb_movie_details(tmdb_id)
+    details = await tmdb_movie_details(tmdb_id)
+
+    try:
+        images = await tmdb_get(
+            f"/movie/{tmdb_id}/images",
+            {"include_image_language": "en,null"},
+        )
+        image_paths = [
+            image.get("file_path")
+            for image in images.get("backdrops", [])
+            if image.get("file_path")
+        ]
+        details.backdrop_urls = list(
+            dict.fromkeys(
+                [f"https://image.tmdb.org/t/p/w1280{path}" for path in image_paths]
+            )
+        )[:12]
+    except HTTPException:
+        details.backdrop_urls = [details.backdrop_url] if details.backdrop_url else []
+
+    if OMDB_API_KEY:
+        try:
+            external_ids = await tmdb_get(f"/movie/{tmdb_id}/external_ids", {})
+            details.imdb_rating = await omdb_imdb_rating(external_ids.get("imdb_id"))
+        except HTTPException:
+            details.imdb_rating = None
+
+    return details
 
 
 # ---------- GENRE RECOMMENDATIONS (TMDB Movies in Same Genre) ----------
