@@ -75,6 +75,7 @@ class TMDBMovieCard(BaseModel):
     poster_url: Optional[str] = None
     release_date: Optional[str] = None
     vote_average: Optional[float] = None
+    vote_count: Optional[int] = None
 
 
 class TMDBMovieDetails(BaseModel):
@@ -84,6 +85,7 @@ class TMDBMovieDetails(BaseModel):
     overview: Optional[str] = None
     release_date: Optional[str] = None
     vote_average: Optional[float] = None
+    vote_count: Optional[int] = None
     poster_url: Optional[str] = None
     backdrop_url: Optional[str] = None
     backdrop_urls: List[str] = []
@@ -179,6 +181,7 @@ async def tmdb_cards_from_results(
                 poster_url=make_img_url(m.get("poster_path")),
                 release_date=m.get("release_date"),
                 vote_average=m.get("vote_average"),
+                vote_count=m.get("vote_count"),
             )
         )
     return out
@@ -193,6 +196,7 @@ async def tmdb_movie_details(movie_id: int) -> TMDBMovieDetails:
         overview=data.get("overview"),
         release_date=data.get("release_date"),
         vote_average=data.get("vote_average"),
+        vote_count=data.get("vote_count"),
         poster_url=make_img_url(data.get("poster_path")),
         backdrop_url=make_img_url(data.get("backdrop_path")),
         genres=data.get("genres", []) or [],

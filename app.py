@@ -197,6 +197,7 @@ def parse_tmdb_search_to_cards(data, keyword: str, limit: int = 24):
                     "poster_url": f"{TMDB_IMG}{poster_path}" if poster_path else None,
                     "release_date": m.get("release_date", ""),
                     "vote_average": m.get("vote_average"),
+                    "vote_count": m.get("vote_count"),
                 }
             )
 
@@ -217,6 +218,7 @@ def parse_tmdb_search_to_cards(data, keyword: str, limit: int = 24):
                     "poster_url": poster_url,
                     "release_date": m.get("release_date", ""),
                     "vote_average": m.get("vote_average"),
+                    "vote_count": m.get("vote_count"),
                 }
             )
     else:
@@ -243,6 +245,7 @@ def parse_tmdb_search_to_cards(data, keyword: str, limit: int = 24):
             "poster_url": x["poster_url"],
             "release_date": x.get("release_date"),
             "vote_average": x.get("vote_average"),
+            "vote_count": x.get("vote_count"),
         }
         for x in final_list[:limit]
     ]
@@ -383,13 +386,39 @@ elif st.session_state.view == "details":
         st.markdown(
             f"<div class='small-muted'>Genres: {html.escape(genres)}</div>", unsafe_allow_html=True
         )
-        rating_col, imdb_col = st.columns(2)
-        with rating_col:
-            tmdb_rating = data.get("vote_average")
-            st.metric("TMDb rating", f"{tmdb_rating:.1f} / 10" if isinstance(tmdb_rating, (int, float)) and tmdb_rating > 0 else "Not rated")
-        with imdb_col:
-            imdb_rating = data.get("imdb_rating")
-            st.metric("IMDb rating", f"{imdb_rating:.1f} / 10" if isinstance(imdb_rating, (int, float)) and imdb_rating > 0 else "Unavailable")
+        tmdb_rating = data.get("vote_average")
+        tmdb_votes = data.get("vote_count") or 0
+        if not (isinstance(tmdb_rating, (int, float)) and tmdb_rating > 0 and tmdb_votes > 0):
+            rating_search, rating_error = api_get_json(
+                "/tmdb/search", params={"query": data.get("title", "")}
+            )
+            if not rating_error and rating_search:
+                _, rating_cards = parse_tmdb_search_to_cards(
+                    rating_search, data.get("title", "")
+                )
+                matching_card = next(
+                    (card for card in rating_cards if card.get("tmdb_id") == tmdb_id),
+                    None,
+                )
+                if matching_card:
+                    tmdb_rating = matching_card.get("vote_average") or tmdb_rating
+                    tmdb_votes = matching_card.get("vote_count") or tmdb_votes
+        imdb_rating = data.get("imdb_rating")
+        ratings = []
+        if isinstance(tmdb_rating, (int, float)) and tmdb_rating > 0 and tmdb_votes > 0:
+            ratings.append(("TMDb", f"{tmdb_rating:.1f} / 10", f"{tmdb_votes:,} votes"))
+        if isinstance(imdb_rating, (int, float)) and imdb_rating > 0:
+            ratings.append(("IMDb", f"{imdb_rating:.1f} / 10", "IMDb user rating"))
+        if ratings:
+            st.markdown("#### Ratings")
+            rating_columns = st.columns(len(ratings))
+            for rating_column, (source, score, description) in zip(rating_columns, ratings):
+                with rating_column:
+                    st.metric(source, score, description)
+        else:
+            st.info("No audience ratings are available for this movie yet.")
+            if not imdb_rating:
+                st.caption("IMDb scores appear when an OMDb key is configured and the title has a rating.")
         st.markdown("---")
         st.markdown("### Overview")
         st.write(data.get("overview") or "No overview available.")
